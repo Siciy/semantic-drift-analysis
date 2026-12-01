@@ -1,0 +1,9 @@
+annotation_id,passage_id,schedule,round,claim_id
+23a2cd8f55966702e29e,pilot-01,qwen_only,1,c4
+3d3b8fbc75eef35ab9bd,pilot-01,qwen_only,2,c3
+47d106e444cb9c9b449b,pilot-01,qwen_only,1,c3
+4be27129ce6d537432e3,pilot-01,qwen_only,1,c1
+4e317d7513f526dc038a,pilot-01,qwen_only,2,c2
+62f688b8fd442536196e,pilot-01,qwen_only,2,c1
+ac0679bca1ec26c68fda,pilot-01,qwen_only,2,c4
+b9d064aa01c60e599ed0,pilot-01,qwen_only,1,c2

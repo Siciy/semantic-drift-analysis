@@ -1,0 +1,4 @@
+metric,n_passages_expected,n_passages_paired,mean_single_model,mean_alternating,mean_paired_difference_alternating_minus_single
+similarity,24,24,0.9660044598082701,0.9545669493575891,-0.011437510450681051
+length_ratio,24,24,1.0246930338439444,1.0385151131465082,0.013822079302563952
+retention,24,0,,,
