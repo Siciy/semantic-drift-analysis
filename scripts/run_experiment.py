@@ -4,7 +4,6 @@ import os
 import platform
 import re
 import subprocess
-from contextlib import nullcontext
 from importlib import metadata
 from pathlib import Path
 from time import perf_counter
@@ -45,7 +44,7 @@ def output_flags(text, input_text, truncated):
 
 
 class Rewriter:
-    def __init__(self, device_name, vulkan=None):
+    def __init__(self, device_name):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
@@ -53,16 +52,13 @@ class Rewriter:
         self.tokenizer_class = AutoTokenizer
         self.model_class = AutoModelForCausalLM
         self.generation_config_class = GenerationConfig
-        self.vulkan = vulkan
         if device_name == "auto":
             device_name = "cuda" if torch.cuda.is_available() else "cpu"
         if device_name == "cuda" and not torch.cuda.is_available():
             raise ValueError("CUDA mode requires a CUDA-enabled PyTorch installation and GPU")
-        self.device = torch.device(device_name if vulkan is None else "cpu")
+        self.device = torch.device(device_name)
         self.dtype = torch.float32
-        if vulkan is not None:
-            self.dtype = torch.float16
-        elif device_name == "cuda":
+        if device_name == "cuda":
             self.dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         else:
             torch.set_num_threads(min(8, os.cpu_count() or 1))
@@ -86,13 +82,11 @@ class Rewriter:
                 "sentence-transformers", "pandas", "matplotlib", "PyYAML", "filelock",
             )},
         }
-        if self.vulkan is not None:
-            runtime.update(self.vulkan.runtime(), device="vulkan")
         return runtime
 
     def load(self, spec):
         model_key = spec["id"], spec["revision"]
-        if self.active == model_key and (self.vulkan is None or self.vulkan.is_running()):
+        if self.active == model_key:
             return
 
         self.active = None
@@ -102,22 +96,14 @@ class Rewriter:
             self.torch.cuda.empty_cache()
 
         start = perf_counter()
-        if self.vulkan is not None:
-            from vulkan import snapshot_path
-
-            tokenizer = self.tokenizer_class.from_pretrained(snapshot_path(spec), local_files_only=True)
-            self.vulkan.load(spec)
-        else:
-            tokenizer = self.tokenizer_class.from_pretrained(spec["id"], revision=spec["revision"])
-            self.model = self.model_class.from_pretrained(
-                spec["id"], revision=spec["revision"], dtype=self.dtype, use_safetensors=True,
-            ).to(self.device).eval()
-        self.tokenizer = tokenizer
+        self.tokenizer = self.tokenizer_class.from_pretrained(spec["id"], revision=spec["revision"])
+        self.model = self.model_class.from_pretrained(
+            spec["id"], revision=spec["revision"], dtype=self.dtype, use_safetensors=True,
+        ).to(self.device).eval()
         self.active = model_key
         self.load_seconds = perf_counter() - start
         self.warmed_up = False
-        device = self.vulkan.gpu if self.vulkan is not None else self.device
-        tqdm.write(f"Loaded {spec['id']} on {device} in {self.load_seconds:.1f}s")
+        tqdm.write(f"Loaded {spec['id']} on {self.device} in {self.load_seconds:.1f}s")
 
     def rewrite(self, spec, prompt, passage, max_tokens):
         self.load(spec)
@@ -127,16 +113,8 @@ class Rewriter:
             messages, tokenize=False, add_generation_prompt=True,
         )
         start = perf_counter()
-        if self.vulkan is not None:
-            input_ids = tokenizer(rendered_prompt, add_special_tokens=False)["input_ids"]
-            input_tokens = len(input_ids)
-            completion = self.vulkan.complete(input_ids, max_tokens)
-            continuation = completion["tokens"]
-            termination = "eos" if completion["stop_type"] == "eos" else "token_cap"
-            raw_output = completion["content"]
-        else:
-            input_tokens, continuation, termination = self.generate_transformers(rendered_prompt, max_tokens)
-            raw_output = tokenizer.decode(continuation, clean_up_tokenization_spaces=False)
+        input_tokens, continuation, termination = self.generate(rendered_prompt, max_tokens)
+        raw_output = tokenizer.decode(continuation, clean_up_tokenization_spaces=False)
         generation_seconds = perf_counter() - start
 
         text = tokenizer.decode(continuation, skip_special_tokens=True, clean_up_tokenization_spaces=False).strip()
@@ -157,7 +135,7 @@ class Rewriter:
         self.warmed_up = True
         return record
 
-    def generate_transformers(self, rendered_prompt, max_tokens):
+    def generate(self, rendered_prompt, max_tokens):
         tokenizer = self.tokenizer
         inputs = tokenizer(rendered_prompt, add_special_tokens=False, return_tensors="pt").to(self.device)
         defaults = self.model.generation_config
@@ -283,36 +261,23 @@ def run_experiment(run_dir, design, rewriter, max_round):
 
 def main():
     parser = argparse.ArgumentParser(description="Run or resume the AI Telephone Game experiment.")
-    parser.add_argument("--config", type=Path, default=ROOT / "configs" / "pilot.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs" / "main.yaml")
     parser.add_argument("--dataset", type=Path, default=ROOT / "data" / "passages.jsonl")
     parser.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--schedule", action="append", default=[])
     parser.add_argument("--passage", action="append", default=[])
     parser.add_argument("--max-round", type=int)
-    parser.add_argument("--device", choices=("auto", "cpu", "cuda", "vulkan"), default="auto")
-    parser.add_argument("--vulkan-gpu", help="Match a Vulkan GPU by name when multiple GPUs are present")
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.run_id):
         parser.error("--run-id must be a single name with letters, digits, underscores, or hyphens")
     if args.max_round is not None and args.max_round < 1:
         parser.error("--max-round must be positive")
-    if args.vulkan_gpu and args.device != "vulkan":
-        parser.error("--vulkan-gpu requires --device vulkan")
     design = load_design(args.config, args.dataset, args.passage, args.schedule)
     run_dir = args.runs_dir / args.run_id
-    vulkan = None
-    if args.device == "vulkan":
-        from vulkan import VulkanBackend
+    run_experiment(run_dir, design, Rewriter(args.device), args.max_round)
 
-        os.environ.setdefault("HF_HOME", str(ROOT / ".hf-cache"))
-        model_keys = dict.fromkeys(
-            model for schedule in design["chains"] for model in design["config"]["schedules"][schedule]["models"]
-        )
-        specs = [design["config"]["models"][model] for model in model_keys]
-        vulkan = VulkanBackend(args.vulkan_gpu, specs, run_dir)
-    with vulkan or nullcontext():
-        run_experiment(run_dir, design, Rewriter(args.device, vulkan), args.max_round)
 
 
 if __name__ == "__main__":

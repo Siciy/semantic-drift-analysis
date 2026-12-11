@@ -13,7 +13,6 @@ from filelock import FileLock
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = {"event", "technical", "narrative"}
-LABELS = {"preserved", "contradicted", "missing"}
 WORDS = re.compile(r"[^\W_]+(?:[’'-][^\W_]+)*")
 
 

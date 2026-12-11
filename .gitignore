@@ -1,7 +1,6 @@
 .venv/
 .uv-cache/
 .hf-cache/
-.llama-cpp/
 .local-deps/
 .matplotlib-cache/
 __pycache__/
@@ -10,3 +9,4 @@ runs/
 *.pdf
 experiment-plan.md
 
+report/
