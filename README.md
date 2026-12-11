@@ -71,3 +71,10 @@ For the main study, review all valid round-16 outputs and the valid outputs at r
 - `paired_final_summary.csv` gives the difference between alternating and single-model means at round 16, calculated across passages with all four outcomes for that metric. It reports the paired sample size for every metric. The comparison measures alternating schedules against single-model schedules under this prompt.
 - `claim_retention.csv` and `retention_summary.csv` summarize labels and retention at the review checkpoints. The retention plot uses the same six-passage subset at all three main-study checkpoints.
 - `figures/` contains the similarity and length plots, plus a retention plot once complete human labels are available.
+
+## Reproducing the Final Report Tables and Statistics
+
+All completed human annotations are saved in `runs/main/annotations.csv`. To regenerate the final retention tables, paired summaries, figures (`similarity.png`, `length.png`, `retention.png`), exact-repeat counts, and 20,000-resample bootstrap 95% confidence intervals reported in the paper:
+
+```sh
+uv run --locked python scripts/reproduce_paper.py runs/main
